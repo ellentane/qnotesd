@@ -1,11 +1,12 @@
 package main
 
 import (
-	"fmt"
+	"context"
 	"os"
+
+	"github.com/ellentane/qnotesd/internal/app"
 )
 
 func main() {
-	fmt.Fprintln(os.Stderr, "qnotesd is currently design-first. See docs/design-spec.md.")
-	os.Exit(2)
+	os.Exit(app.Run(context.Background(), os.Args[1:], os.Stdout, os.Stderr))
 }

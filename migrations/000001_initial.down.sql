@@ -1,0 +1,25 @@
+DROP TRIGGER IF EXISTS project_aliases_revision_increment;
+DROP TRIGGER IF EXISTS items_legal_status_transition;
+DROP TRIGGER IF EXISTS items_revision_increment;
+DROP TRIGGER IF EXISTS raw_events_immutable_fields;
+DROP TRIGGER IF EXISTS raw_events_no_delete;
+DROP TRIGGER IF EXISTS audit_events_no_delete;
+DROP TRIGGER IF EXISTS audit_events_no_update;
+DROP TRIGGER IF EXISTS evidence_observations_no_delete;
+DROP TRIGGER IF EXISTS evidence_observations_no_update;
+DROP TRIGGER IF EXISTS completion_attempts_no_delete;
+DROP TRIGGER IF EXISTS completion_attempts_no_update;
+DROP TRIGGER IF EXISTS item_events_no_delete;
+DROP TRIGGER IF EXISTS item_events_no_update;
+DROP TRIGGER IF EXISTS classification_quarantines_no_delete;
+DROP TRIGGER IF EXISTS classification_quarantines_no_update;
+
+DROP TABLE IF EXISTS audit_events;
+DROP TABLE IF EXISTS project_aliases;
+DROP TABLE IF EXISTS evidence_observations;
+DROP TABLE IF EXISTS completion_attempts;
+DROP TABLE IF EXISTS item_events;
+DROP TABLE IF EXISTS items;
+DROP TABLE IF EXISTS classification_quarantines;
+DROP TABLE IF EXISTS classification_jobs;
+DROP TABLE IF EXISTS raw_events;

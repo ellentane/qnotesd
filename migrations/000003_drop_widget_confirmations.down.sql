@@ -1,0 +1,1 @@
+-- No-op: qnotesd no longer supports widget confirmation blocks.
