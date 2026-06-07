@@ -39,7 +39,6 @@ var allowedResults = map[string]bool{
 }
 
 var successfulResults = map[string]bool{
-	"other":    true,
 	"passed":   true,
 	"recorded": true,
 	"success":  true,

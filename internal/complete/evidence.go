@@ -60,6 +60,10 @@ func (b Broker) evaluateEvidence(ctx context.Context, tx *store.Tx, req Request)
 			state.invalidReason = "Evidence observation result is unsupported."
 			return state
 		}
+		if evidencepolicy.Normalize(obs.Kind) == "other" || evidencepolicy.Normalize(obs.Result) == "other" {
+			state.plausible = true
+			continue
+		}
 		if !observationResultOK(obs.Result) {
 			state.invalidReason = "Evidence observation result is not successful."
 			return state

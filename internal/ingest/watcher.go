@@ -84,24 +84,56 @@ func (w Watcher) Run(ctx context.Context) error {
 func (w Watcher) captureWhenStable(ctx context.Context, events <-chan struct{}) error {
 	activePath := w.Config.ExpandedTodoPath
 	for {
-		first, _ := os.ReadFile(activePath)
-		timer := time.NewTimer(w.Config.Debounce)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return ctx.Err()
-		case <-events:
-			timer.Stop()
+		first, err := os.ReadFile(activePath)
+		if err != nil {
+			w.logReadError(activePath, "first", err)
+			if _, err := waitForStableWindow(ctx, events, w.Config.Debounce); err != nil {
+				return err
+			}
 			continue
-		case <-timer.C:
 		}
-		second, _ := os.ReadFile(activePath)
+		interrupted, err := waitForStableWindow(ctx, events, w.Config.Debounce)
+		if err != nil {
+			return err
+		}
+		if interrupted {
+			continue
+		}
+		second, err := os.ReadFile(activePath)
+		if err != nil {
+			w.logReadError(activePath, "second", err)
+			continue
+		}
 		if string(first) != string(second) {
+			w.logf("component=ingest event=todo_read_changed severity=debug path=%q", activePath)
 			continue
 		}
-		_, err := CaptureFile(ctx, w.Store, w.Config)
+		_, err = CaptureFile(ctx, w.Store, w.Config)
 		return err
 	}
+}
+
+func waitForStableWindow(ctx context.Context, events <-chan struct{}, delay time.Duration) (bool, error) {
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false, ctx.Err()
+	case <-events:
+		return true, nil
+	case <-timer.C:
+		return false, nil
+	}
+}
+
+func (w Watcher) logReadError(path, phase string, err error) {
+	event := "todo_read_failed"
+	if os.IsNotExist(err) {
+		event = "todo_read_missing"
+	} else if os.IsPermission(err) {
+		event = "todo_read_permission_denied"
+	}
+	w.logf("component=ingest event=%s severity=warn phase=%s path=%q error=%q", event, phase, path, err)
 }
 
 func relevantOp(op fsnotify.Op) bool {

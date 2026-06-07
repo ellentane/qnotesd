@@ -117,6 +117,42 @@ func (s *Store) GetActiveTodoEntryByItemID(ctx context.Context, itemID string) (
 	return scanTodoEntry(row)
 }
 
+func (s *Store) ListTodoEntryLinks(ctx context.Context, sourcePath string, includeHistory bool, limit int) ([]TodoEntryLink, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 20
+	}
+	where := "source_path = ? AND deleted_at IS NULL"
+	if includeHistory {
+		where = "source_path = ?"
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT todo_id, item_id, last_done, deleted_at
+		FROM todo_entries WHERE `+where+`
+		ORDER BY updated_at DESC LIMIT ?`, sourcePath, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []TodoEntryLink
+	for rows.Next() {
+		var link TodoEntryLink
+		var lastDone int
+		var deleted sql.NullString
+		if err := rows.Scan(&link.TodoID, &link.ItemID, &lastDone, &deleted); err != nil {
+			return nil, err
+		}
+		link.LastDone = lastDone == 1
+		if deleted.Valid {
+			t, err := timeutil.ParseUTC(deleted.String)
+			if err != nil {
+				return nil, err
+			}
+			link.DeletedAt = &t
+		}
+		out = append(out, link)
+	}
+	return out, rows.Err()
+}
+
 type todoEntryScanner interface {
 	Scan(dest ...any) error
 }

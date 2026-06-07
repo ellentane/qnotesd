@@ -104,6 +104,13 @@ type TodoEntry struct {
 	DeletedAt   *time.Time
 }
 
+type TodoEntryLink struct {
+	TodoID    string
+	ItemID    string
+	LastDone  bool
+	DeletedAt *time.Time
+}
+
 type AuditEvent struct {
 	ID          string
 	EventType   string

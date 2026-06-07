@@ -67,32 +67,19 @@ func todo(ctx context.Context, out io.Writer, st *store.Store, cfg config.Config
 	}
 	fmt.Fprintf(out, "TODO widget path=%s\n", cfg.Capture.ExpandedTodoPath)
 	live := readLiveTodoState(cfg.Capture.ExpandedTodoPath)
-	where := "source_path = ? AND deleted_at IS NULL"
-	if *history {
-		where = "source_path = ?"
-	}
-	rows, err := st.DB().QueryContext(ctx, `SELECT todo_id, item_id, last_done, deleted_at
-		FROM todo_entries WHERE `+where+`
-		ORDER BY updated_at DESC LIMIT ?`, cfg.Capture.ExpandedTodoPath, *limit)
+	links, err := st.ListTodoEntryLinks(ctx, cfg.Capture.ExpandedTodoPath, *history, *limit)
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var todoID, itemID string
-		var lastDone int
-		var deletedAt any
-		if err := rows.Scan(&todoID, &itemID, &lastDone, &deletedAt); err != nil {
-			return err
-		}
+	for _, link := range links {
 		state := "linked"
-		if deletedAt != nil {
+		if link.DeletedAt != nil {
 			state = "deleted"
 		}
-		widgetState := live.describe(todoID, itemID)
-		fmt.Fprintf(out, "%s item=%s done=%t state=%s widget=%s\n", todoID, itemID, lastDone == 1, state, widgetState)
+		widgetState := live.describe(link.TodoID, link.ItemID)
+		fmt.Fprintf(out, "%s item=%s done=%t state=%s widget=%s\n", link.TodoID, link.ItemID, link.LastDone, state, widgetState)
 	}
-	return rows.Err()
+	return nil
 }
 
 type liveTodoState struct {

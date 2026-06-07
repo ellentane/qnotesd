@@ -2,14 +2,17 @@ package complete
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/ellentane/qnotesd/internal/config"
 	"github.com/ellentane/qnotesd/internal/ids"
+	"github.com/ellentane/qnotesd/internal/ingest"
 	"github.com/ellentane/qnotesd/internal/store"
 	"github.com/ellentane/qnotesd/internal/timeutil"
+	"github.com/ellentane/qnotesd/internal/todosync"
 	"github.com/ellentane/qnotesd/internal/todowidget"
 )
 
@@ -435,7 +438,7 @@ func TestUnknownEvidenceKindAndResultReject(t *testing.T) {
 	}
 }
 
-func TestOtherEvidenceKindAndResultAllowed(t *testing.T) {
+func TestOtherEvidenceKindAndResultAllowedButOnlyPlausible(t *testing.T) {
 	st, ctx := completeTestStore(t)
 	itemID := seedItem(t, ctx, st, store.Item{
 		ID:         ids.New("item"),
@@ -465,9 +468,90 @@ func TestOtherEvidenceKindAndResultAllowed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !resp.Accepted || resp.NewStatus != "done" {
-		t.Fatalf("expected done: %+v", resp)
+	if !resp.Accepted || resp.NewStatus != "proposed_done" {
+		t.Fatalf("expected proposed_done: %+v", resp)
 	}
+}
+
+func TestCompletionSkippedWidgetWriteReconcilesOnNextCapture(t *testing.T) {
+	st, ctx := completeTestStore(t)
+	todoPath := filepath.Join(t.TempDir(), "todo.json")
+	if err := os.WriteFile(todoPath, []byte(`[{"content":"complete with skipped write","done":false}]`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ingest.CaptureFile(ctx, st, config.CaptureConfig{ExpandedTodoPath: todoPath}); err != nil {
+		t.Fatal(err)
+	}
+	var itemID string
+	if err := st.DB().QueryRowContext(ctx, "SELECT item_id FROM todo_entries LIMIT 1").Scan(&itemID); err != nil {
+		t.Fatal(err)
+	}
+	obsID := insertObservation(t, ctx, st, store.EvidenceObservation{
+		ItemID:       itemID,
+		ItemRevision: 1,
+		Kind:         "user_confirmation",
+		Subject:      "confirmed done",
+		Result:       "success",
+		PayloadJSON:  "{}",
+		CreatedAt:    time.Now().UTC(),
+	})
+	old := markLinkedItemDone
+	markLinkedItemDone = func(context.Context, *store.Store, string) (todosync.DoneWriteResult, error) {
+		return todosync.DoneWriteResult{Linked: true, Skipped: true}, nil
+	}
+	t.Cleanup(func() { markLinkedItemDone = old })
+
+	resp, err := (Broker{Store: st}).Process(ctx, Request{
+		ItemID:           itemID,
+		ExpectedRevision: 1,
+		Disposition:      "done",
+		Evidence:         []EvidenceRef{{ObservationID: obsID}},
+		IdempotencyKey:   "skipped-widget-write",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !resp.Accepted || resp.NewStatus != "done" {
+		t.Fatalf("unexpected response: %+v", resp)
+	}
+	doc := readTestTodoDoc(t, todoPath)
+	if len(doc.Entries) != 1 || doc.Entries[0].Done {
+		t.Fatalf("stubbed widget write should leave stale visible entry: %+v", doc.Entries)
+	}
+	if _, err := ingest.CaptureFile(ctx, st, config.CaptureConfig{ExpandedTodoPath: todoPath}); err != nil {
+		t.Fatal(err)
+	}
+	doc = readTestTodoDoc(t, todoPath)
+	if len(doc.Entries) != 0 {
+		t.Fatalf("next capture should prune stale done entry, got %d", len(doc.Entries))
+	}
+	var deleted int
+	if err := st.DB().QueryRowContext(ctx, "SELECT COUNT(*) FROM todo_entries WHERE item_id = ? AND deleted_at IS NOT NULL", itemID).Scan(&deleted); err != nil {
+		t.Fatal(err)
+	}
+	if deleted != 1 {
+		t.Fatalf("deleted links = %d", deleted)
+	}
+	var audits int
+	if err := st.DB().QueryRowContext(ctx, "SELECT COUNT(*) FROM audit_events WHERE entity_id = ? AND event_type IN ('todo_done_write_skipped', 'todo_done_stale_pruned')", itemID).Scan(&audits); err != nil {
+		t.Fatal(err)
+	}
+	if audits != 2 {
+		t.Fatalf("audit events = %d", audits)
+	}
+}
+
+func readTestTodoDoc(t *testing.T, path string) *todowidget.Document {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := todowidget.Parse(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return doc
 }
 
 func TestStaleRevisionRejects(t *testing.T) {

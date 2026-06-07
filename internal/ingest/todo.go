@@ -242,6 +242,13 @@ func syncLinkedTodoEntry(ctx context.Context, tx *store.Tx, entry *todowidget.En
 	if err != nil {
 		return err
 	}
+	if !entry.Done && item.Status == "done" && !link.LastDone {
+		entry.MarkRemoved()
+		if err := tx.MarkTodoEntryDeleted(ctx, link.TodoID, now); err != nil {
+			return err
+		}
+		return tx.InsertAuditEvent(ctx, audit("todo_done_stale_pruned", "item", item.ID, "info", map[string]any{"todo_id": link.TodoID}))
+	}
 	if entry.Done && item.Status == "done" {
 		entry.MarkRemoved()
 		if err := tx.MarkTodoEntryDeleted(ctx, link.TodoID, now); err != nil {

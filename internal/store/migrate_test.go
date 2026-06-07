@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/ellentane/qnotesd/internal/ids"
@@ -24,6 +25,42 @@ func testStore(t *testing.T) (*Store, context.Context) {
 		t.Fatalf("second migrate failed: %v", err)
 	}
 	return st, ctx
+}
+
+func TestMigrateRecordsAndBackfillsChecksums(t *testing.T) {
+	st, ctx := testStore(t)
+	var withMetadata int
+	if err := st.DB().QueryRowContext(ctx, `SELECT COUNT(*) FROM schema_migrations
+		WHERE filename IS NOT NULL AND filename <> '' AND checksum IS NOT NULL AND checksum <> ''`).Scan(&withMetadata); err != nil {
+		t.Fatal(err)
+	}
+	if withMetadata != 3 {
+		t.Fatalf("metadata rows = %d, want 3", withMetadata)
+	}
+	if _, err := st.DB().ExecContext(ctx, "UPDATE schema_migrations SET filename = NULL, checksum = NULL WHERE version = 2"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Migrate(ctx); err != nil {
+		t.Fatalf("backfill migrate failed: %v", err)
+	}
+	var filename, checksum string
+	if err := st.DB().QueryRowContext(ctx, "SELECT filename, checksum FROM schema_migrations WHERE version = 2").Scan(&filename, &checksum); err != nil {
+		t.Fatal(err)
+	}
+	if filename != "000002_todo_entries.up.sql" || len(checksum) != 64 {
+		t.Fatalf("backfill filename=%q checksum=%q", filename, checksum)
+	}
+}
+
+func TestMigrateChecksumMismatchFails(t *testing.T) {
+	st, ctx := testStore(t)
+	if _, err := st.DB().ExecContext(ctx, "UPDATE schema_migrations SET checksum = 'bad' WHERE version = 1"); err != nil {
+		t.Fatal(err)
+	}
+	err := st.Migrate(ctx)
+	if err == nil || !strings.Contains(err.Error(), "checksum mismatch") {
+		t.Fatalf("expected checksum mismatch, got %v", err)
+	}
 }
 
 func insertTestRaw(t *testing.T, ctx context.Context, st *Store) string {

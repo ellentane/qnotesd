@@ -82,10 +82,14 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 		add("systemd user unit ready: %s", unitPath)
 		reloadSystemd(add)
 		if opts.Enable {
-			runSystemctl(add, "enable", unitName)
+			if err := runSystemctl(add, "enable", unitName); err != nil {
+				return result, err
+			}
 		}
 		if opts.Start {
-			runSystemctl(add, "start", unitName)
+			if err := runSystemctl(add, "start", unitName); err != nil {
+				return result, err
+			}
 		}
 	}
 	if opts.CodexHooks {
@@ -128,8 +132,12 @@ func Uninstall(opts Options) (Result, error) {
 		} else if !managed {
 			add("systemd user unit preserved because it is not qnotesd-managed: %s", unitPath)
 		} else {
-			runSystemctl(add, "stop", unitName)
-			runSystemctl(add, "disable", unitName)
+			if err := runSystemctl(add, "stop", unitName); err != nil {
+				return result, err
+			}
+			if err := runSystemctl(add, "disable", unitName); err != nil {
+				return result, err
+			}
 			if err := os.Remove(unitPath); err != nil && !os.IsNotExist(err) {
 				return result, err
 			}
@@ -257,19 +265,25 @@ func systemdQuote(value string) string {
 }
 
 func reloadSystemd(add func(string, ...any)) {
-	runSystemctl(add, "daemon-reload")
+	_ = runSystemctl(add, "daemon-reload")
 }
 
-func runSystemctl(add func(string, ...any), args ...string) {
+func runSystemctl(add func(string, ...any), args ...string) error {
 	if _, err := exec.LookPath("systemctl"); err != nil {
 		add("systemctl unavailable; skipped: systemctl --user %s", strings.Join(args, " "))
-		return
+		return err
 	}
 	cmdArgs := append([]string{"--user"}, args...)
 	cmd := exec.Command("systemctl", cmdArgs...)
 	if out, err := cmd.CombinedOutput(); err != nil {
-		add("systemctl --user %s failed: %s", strings.Join(args, " "), strings.TrimSpace(string(out)))
+		output := strings.TrimSpace(string(out))
+		add("systemctl --user %s failed: %s", strings.Join(args, " "), output)
+		if output == "" {
+			output = err.Error()
+		}
+		return fmt.Errorf("systemctl --user %s failed: %s", strings.Join(args, " "), output)
 	} else {
 		add("systemctl --user %s ok", strings.Join(args, " "))
 	}
+	return nil
 }

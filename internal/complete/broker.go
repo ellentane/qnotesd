@@ -17,6 +17,8 @@ import (
 	"github.com/ellentane/qnotesd/internal/todosync"
 )
 
+var markLinkedItemDone = todosync.MarkLinkedItemDone
+
 type Request struct {
 	ItemID           string        `json:"item_id"`
 	ExpectedRevision int           `json:"expected_revision"`
@@ -98,10 +100,12 @@ func (b Broker) Process(ctx context.Context, req Request) (Response, error) {
 		return response, err
 	}
 	if response.Accepted && response.NewStatus == "done" {
-		if _, writeErr := todosync.MarkLinkedItemDone(ctx, b.Store, req.ItemID); writeErr != nil {
+		if result, writeErr := markLinkedItemDone(ctx, b.Store, req.ItemID); writeErr != nil {
 			_ = b.auditWidgetWrite(ctx, req.ItemID, "todo_done_write_failed", "warn", map[string]any{
 				"error": writeErr.Error(),
 			})
+		} else if result.Skipped {
+			_ = b.auditWidgetWrite(ctx, req.ItemID, "todo_done_write_skipped", "warn", map[string]any{})
 		}
 	}
 	return response, nil
